@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Earn Coins Mini App</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+body { font-family: 'Segoe UI', sans-serif; background: linear-gradient(to bottom, #e0f7fa, #ffffff); margin:0; padding:0; text-align:center; }
+h1 { margin-top: 20px; color:#00796b; }
+button { padding:10px 20px; font-size:16px; margin:10px 0; border:none; border-radius:8px; background:#00796b; color:white; cursor:pointer; }
+input, select { padding:8px; margin:5px; width:80%; border-radius:5px; border:1px solid #ccc; }
+.card { background:white; margin:15px auto; padding:15px; max-width: 400px; border-radius:10px; box-shadow:0 2px 10px rgba(0,0,0,0.1); }
+a { color:#00796b; text-decoration:none; }
+#adminLog { max-height:200px; overflow-y:auto; text-align:left; margin-top:10px; }
+</style>
+</head>
+<body>
+
+<h1>💰 Earn Coins</h1>
+
+<div class="card">
+    <h2>My Coins</h2>
+    <div id="coins">Loading...</div>
+    <p>Referral Link: <span id="refLink"></span></p>
+</div>
+
+<div class="card">
+    <h2>Watch Ads</h2>
+    <p>Daily Limit: 50 ads</p>
+    <button id="watchAd">Watch Ad & Earn 1 Point</button>
+</div>
+
+<div class="card">
+    <h2>Withdraw</h2>
+    <select id="method">
+        <option value="Bkash">Bkash</option>
+        <option value="Nagad">Nagad</option>
+        <option value="Binance">Binance</option>
+    </select>
+    <input type="text" id="wallet" placeholder="Wallet Number / Email">
+    <button id="withdrawBtn">Withdraw</button>
+</div>
+
+<div class="card">
+    <h2>Extra Tasks</h2>
+    <p><a href="https://t.me/smartlife86" target="_blank">Join Our Channel</a></p>
+    <p><a href="https://t.me/freechatbd86" target="_blank">Join Our Group</a></p>
+    <button id="completeTask">Complete Task (+5 Points)</button>
+</div>
+
+<!-- Monetag Ad -->
+<div style="margin-top:20px;">
+<script src='//libtl.com/sdk.js' data-zone='9715383' data-sdk='show_9715383'></script>
+</div>
+
+<script>
+const tg = window.Telegram.WebApp;
+tg.expand();
+const userId = tg.initDataUnsafe?.user?.id;
+const apiBase = window.location.origin.replace(/\/$/,'');
+const POINT_VALUE = 0.018;
+const DAILY_LIMIT = 50;
+const REF_COMMISSION = 0.04; // 4%
+const ADMIN_USER_ID = 6466362198;
+const MIN_WITHDRAW = 1500;
+
+// Load coins & referral
+function loadCoins() {
+    fetch(`${apiBase}/get_coins/${userId}`)
+    .then(res => res.json())
+    .then(data=>{
+        document.getElementById("coins").innerText = 
+        `${data.coins} Points ($${(data.coins*POINT_VALUE).toFixed(2)})`;
+        document.getElementById("refLink").innerText = `${apiBase}/?ref=${userId}`;
+    }).catch(err=>document.getElementById("coins").innerText="Error loading coins");
+}
+loadCoins();
+
+// Watch Ad
+document.getElementById("watchAd").onclick = function(){
+    fetch(`${apiBase}/get_ad_count/${userId}`)
+    .then(res=>res.json())
+    .then(data=>{
+        if(data.count >= DAILY_LIMIT){
+            alert("You reached daily ad limit!");
+            return;
+        }
+        alert("Watch the ad now...");
+        setTimeout(()=>{
+            fetch(`${apiBase}/add_coins`,{
+                method:"POST",
+                headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({user_id:userId, coins:1})
+            }).then(res=>res.json())
+              .then(r=>{
+                  loadCoins(); 
+                  alert("✅ You earned 1 point!");
+                  // Add referral commission if ref exists
+                  fetch(`${apiBase}/get_referrer/${userId}`)
+                  .then(r2=>r2.json())
+                  .then(refData=>{
+                      if(refData.referrer){
+                          fetch(`${apiBase}/add_coins`,{
+                              method:"POST",
+                              headers:{"Content-Type":"application/json"},
+                              body:JSON.stringify({user_id:refData.referrer, coins:1*REF_COMMISSION})
+                          });
+                      }
+                  });
+              });
+        },3000);
+    });
+};
+
+// Withdraw
+document.getElementById("withdrawBtn").onclick = function(){
+    const wallet = document.getElementById("wallet").value.trim();
+    const method = document.getElementById("method").value;
+    if(wallet===""){ 
+        alert("Enter your wallet info"); 
+        return; 
+    }
+
+    fetch(`${apiBase}/get_coins/${userId}`)
+    .then(res=>res.json())
+    .then(data=>{
+        if(data.coins < MIN_WITHDRAW){
+            alert(`⚠️ Minimum withdraw is ${MIN_WITHDRAW} points.`);
+            return;
+        }
+        fetch(`${apiBase}/withdraw`,{
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({user_id:userId, method, wallet})
+        }).then(res=>res.json())
+          .then(data=>{ alert(data.message); loadCoins(); });
+    });
+};
+
+// Extra Task
+document.getElementById("completeTask").onclick = function(){
+    fetch(`${apiBase}/add_coins`,{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({user_id:userId, coins:5})
+    }).then(res=>res.json())
+      .then(()=>{ loadCoins(); alert("✅ Extra task completed! +5 points"); });
+};
+
+// Admin Panel
+if(userId===ADMIN_USER_ID){
+    const btn = document.createElement("button");
+    btn.innerText="🛠 Admin Panel";
+    btn.style.background="#ff5722";
+    btn.onclick=()=> {
+        fetch(`${apiBase}/get_withdraw_logs`)
+        .then(res=>res.json())
+        .then(data=>{
+            let logDiv = document.getElementById("adminLog");
+            if(!logDiv){
+                logDiv = document.createElement("div");
+                logDiv.id="adminLog";
+                document.body.appendChild(logDiv);
+            }
+            logDiv.innerHTML="<h3>Withdraw Requests</h3>";
+            data.forEach(item=>{
+                logDiv.innerHTML += `<p>User: ${item.user_id}, Method: ${item.method}, Wallet: ${item.wallet}, Status: ${item.status}, Points: ${item.points}</p>`;
+            });
+        });
+    };
+    document.body.appendChild(btn);
+}
+</script>
+</body>
+</html>
